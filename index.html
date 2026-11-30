@@ -333,7 +333,20 @@ async function readSavedImport(){const db=await openImportDb();return new Promis
 async function saveImportedData(value){const db=await openImportDb();return new Promise((resolve,reject)=>{const tx=db.transaction("datasets","readwrite");tx.objectStore("datasets").put(value,"active");tx.oncomplete=()=>{db.close();resolve(true)};tx.onerror=()=>{db.close();reject(tx.error)}})}
 async function clearImportedData(){const db=await openImportDb();return new Promise((resolve,reject)=>{const tx=db.transaction("datasets","readwrite");tx.objectStore("datasets").delete("active");tx.oncomplete=()=>{db.close();resolve(true)};tx.onerror=()=>{db.close();reject(tx.error)}})}
 function setImportStatus(message,kind=""){const box=$("importStatus");box.textContent=message;box.dataset.kind=kind}
-function renderDataRange(){const pairs=[...["แรงต่ำ","แรงสูง"].map(source=>{const ys=[...new Set(DATA.filter(r=>r.source===source).map(r=>String(r.reportYear||"")).filter(Boolean))].sort((a,b)=>Number(a)-Number(b));return source+" "+(ys.length?(ys[0]===ys[ys.length-1]?ys[0]:ys[0]+"–"+ys[ys.length-1]):"ไม่มีข้อมูล")})];$("data-range").textContent=pairs.join(" · ");const dates=DATA.map(r=>r.date).filter(Boolean).sort();$("updated-data").textContent=dates.length?"ข้อมูลล่าสุด "+fmtDate(dates[dates.length-1]):"ไม่มีวันที่ในข้อมูล"}
+function latestDataDate(records,now=new Date()){
+ const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",calendar:"gregory",numberingSystem:"latn",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(now);
+ const today=["year","month","day"].map(type=>parts.find(part=>part.type===type).value).join("-");
+ let latest="";
+ for(const record of records){
+  const date=String(record.date||"").trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>today||date<=latest)continue;
+  const parsed=new Date(date+"T00:00:00Z");
+  if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==date)continue;
+  latest=date;
+ }
+ return latest;
+}
+function renderDataRange(){const pairs=[...["แรงต่ำ","แรงสูง"].map(source=>{const ys=[...new Set(DATA.filter(r=>r.source===source).map(r=>String(r.reportYear||"")).filter(Boolean))].sort((a,b)=>Number(a)-Number(b));return source+" "+(ys.length?(ys[0]===ys[ys.length-1]?ys[0]:ys[0]+"–"+ys[ys.length-1]):"ไม่มีข้อมูล")})];$("data-range").textContent=pairs.join(" · ");const latest=latestDataDate(DATA);$("updated-data").textContent=latest?"ข้อมูลล่าสุด "+fmtDate(latest):"ไม่มีวันที่ข้อมูลที่ไม่เกินวันนี้";$("updated-data").title="วันที่เกิดเหตุล่าสุดในชุดข้อมูลที่ไม่เกินวันปัจจุบัน (เวลาไทย)"}
 function filterSelectionMatches(group,value){const selected=FILTER_SELECTION[group];return selected===null||selected.has(value)}
 function paintCheckboxGroup(group){
  const host=$(group+"Options"),opts=FILTER_OPTIONS[group],sig=JSON.stringify(opts);
