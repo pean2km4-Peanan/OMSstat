@@ -14,11 +14,43 @@ function readSheetRows(wb,kind){let best=null;for(const name of wb.SheetNames){c
 function cell(row,map,key,fallback){const i=map[key];return i==null?"":(row[i]??"")}
 function valueText(v){if(v==null)return"";if(v instanceof Date&&!isNaN(v))return[v.getFullYear(),String(v.getMonth()+1).padStart(2,"0"),String(v.getDate()).padStart(2,"0")].join("-");return String(v).trim()}
 function beYear(y){let n=Number(y);if(!Number.isFinite(n))return"";if(n>=2400)return String(Math.round(n));if(n>=1900)return String(Math.round(n+543));if(n>=40)return String(Math.round(n+2500));if(n>0)return String(Math.round(n+2000+543));return""}
-function parseDateValue(v,yearHint){let y,m,d;if(v instanceof Date&&!isNaN(v)){y=v.getFullYear();m=v.getMonth()+1;d=v.getDate()}else if(typeof v==="number"&&window.XLSX?.SSF?.parse_date_code){const p=XLSX.SSF.parse_date_code(v);if(p){y=p.y;m=p.m;d=p.d}}else{const s=valueText(v);let z=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);if(z){y=+z[1];m=+z[2];d=+z[3]}else{z=s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);if(z){d=+z[1];m=+z[2];y=+z[3]}}}if(!y||!m||!d)return{iso:"",year:beYear(yearHint)};if(y<100)y=y>=40?y+2500:y+2000;if(y>=2400)y-=543;const dt=new Date(Date.UTC(y,m-1,d));if(dt.getUTCFullYear()!==y||dt.getUTCMonth()+1!==m||dt.getUTCDate()!==d)return{iso:"",year:beYear(yearHint)};return{iso:[y,String(m).padStart(2,"0"),String(d).padStart(2,"0")].join("-"),year:beYear(yearHint)||String(y+543)}}
+const THAI_MONTHS = {
+  "มค":1,"มกราคม":1,"กพ":2,"กุมภาพันธ์":2,"มีค":3,"มีนาคม":3,
+  "เมย":4,"เมษายน":4,"พค":5,"พฤษภาคม":5,"มิย":6,"มิถุนายน":6,
+  "กค":7,"กรกฎาคม":7,"สค":8,"สิงหาคม":8,"กย":9,"กันยายน":9,
+  "ตค":10,"ตุลาคม":10,"พย":11,"พฤศจิกายน":11,"ธค":12,"ธันวาคม":12
+};
+function parseDateValue(v,yearHint){
+  let y,m,d;
+  if(v instanceof Date&&!isNaN(v)){
+    y=v.getFullYear();m=v.getMonth()+1;d=v.getDate();
+  }else if(typeof v==="number"&&window.XLSX?.SSF?.parse_date_code){
+    const p=XLSX.SSF.parse_date_code(v);if(p){y=p.y;m=p.m;d=p.d}
+  }else{
+    const s=valueText(v).replace(/[๐-๙]/g,ch=>String(ch.charCodeAt(0)-0x0e50));
+    let z=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+    if(z){y=+z[1];m=+z[2];d=+z[3]}
+    else{
+      z=s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
+      if(z){d=+z[1];m=+z[2];y=+z[3];if(m>12&&d<=12){const day=m;m=d;d=day}}
+      else{
+        z=s.match(/^(\d{1,2})[\s/\-]+([ก-๙.]+)[\s/\-]+(\d{2,4})(?=$|\s|T)/);
+        if(z){d=+z[1];m=THAI_MONTHS[z[2].replace(/\./g,"")];y=+z[3]}
+      }
+    }
+  }
+  if(!y||!m||!d)return{iso:"",year:beYear(yearHint)};
+  if(y<100)y=y>=40?y+2500:y+2000;
+  if(y>=2400)y-=543;
+  if(y<1000||y+543>9999)return{iso:"",year:beYear(yearHint)};
+  const dt=new Date(Date.UTC(y,m-1,d));
+  if(dt.getUTCFullYear()!==y||dt.getUTCMonth()+1!==m||dt.getUTCDate()!==d)return{iso:"",year:beYear(yearHint)};
+  return{iso:[y,String(m).padStart(2,"0"),String(d).padStart(2,"0")].join("-"),year:beYear(yearHint)||String(y+543)};
+}
 function timeText(v,fallback){let x=v;if(x==null||x==="")x=fallback;if(x instanceof Date&&!isNaN(x))return String(x.getHours()).padStart(2,"0")+":"+String(x.getMinutes()).padStart(2,"0");if(typeof x==="number"&&x>=0&&x<1){const mins=Math.round(x*1440);return String(Math.floor(mins/60)%24).padStart(2,"0")+":"+String(mins%60).padStart(2,"0")}const s=valueText(x);const m=s.match(/(?:T|\s)(\d{1,2}:\d{2})(?::\d{2})?$/)||s.match(/^(\d{1,2}:\d{2})(?::\d{2})?$/);if(!m)return "";const [hours,minutes]=m[1].split(":").map(Number);return hours<24&&minutes<60?m[1].padStart(5,"0"):""}
 function numberValue(v){if(v==null||v==="")return null;if(typeof v==="number")return Number.isFinite(v)?v:null;const s=String(v).replace(/,/g,"").trim();const m=s.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);if(m)return Number(m[1])*60+Number(m[2])+Number(m[3]||0)/60;const n=Number(s);if(Number.isFinite(n))return n;const h=s.match(/(\d+(?:\.\d+)?)\s*ชั่วโมง/),mi=s.match(/(\d+(?:\.\d+)?)\s*นาที/);return h||mi?Number(h?.[1]||0)*60+Number(mi?.[1]||0):null}
 function cleanCell(v){return valueText(v).replace(/\s+/g," ").trim()}
-function parseLowWorkbook(wb){const chosen=readSheetRows(wb,"low"),map=chosen.map,rows=chosen.rows,indices=Object.keys(map).length?map:{year:0,date:1,time:2,office:3,area:4,weather:5,minutes:6,cause:7,repair:8,id:9},out=[];for(let i=chosen.headerRow+1;i<rows.length;i++){const r=rows[i];if(!r||!r.some(v=>cleanCell(v)))continue;const rawDate=cell(r,indices,"date",1),d=parseDateValue(rawDate,cell(r,indices,"year",0));if(!d.iso)continue;const rec={id:cleanCell(cell(r,indices,"id",9))||"lv-"+encodeURIComponent(chosen.name)+"-"+d.iso+"-"+i,source:"แรงต่ำ",reportYear:d.year||beYear(cell(r,indices,"year",0)),date:d.iso,time:timeText(cell(r,indices,"time",2),rawDate),office:cleanCell(cell(r,indices,"office",3)),area:cleanCell(cell(r,indices,"area",4)),feeder:"",status:"",phase:"",cause:cleanCell(cell(r,indices,"cause",7)),causeCertainty:"",weather:cleanCell(cell(r,indices,"weather",5)),impacted:null,place:"",repair:cleanCell(cell(r,indices,"repair",8)),minutes:numberValue(cell(r,indices,"minutes",6)),load:null,eventType:"ไฟฟ้าขัดข้อง"};out.push(rec)}return out}
+function parseLowWorkbook(wb){const chosen=readSheetRows(wb,"low");if(chosen.map.date==null||chosen.map.office==null)return[];const map=chosen.map,rows=chosen.rows,indices=Object.keys(map).length?map:{year:0,date:1,time:2,office:3,area:4,weather:5,minutes:6,cause:7,repair:8,id:9},out=[];for(let i=chosen.headerRow+1;i<rows.length;i++){const r=rows[i];if(!r||!r.some(v=>cleanCell(v)))continue;const rawDate=cell(r,indices,"date",1),d=parseDateValue(rawDate,cell(r,indices,"year",0));if(!d.iso)continue;const rec={id:cleanCell(cell(r,indices,"id",9))||"lv-"+encodeURIComponent(chosen.name)+"-"+d.iso+"-"+i,source:"แรงต่ำ",reportYear:d.year||beYear(cell(r,indices,"year",0)),date:d.iso,time:timeText(cell(r,indices,"time",2),rawDate),office:cleanCell(cell(r,indices,"office",3)),area:cleanCell(cell(r,indices,"area",4)),feeder:"",status:"",phase:"",cause:cleanCell(cell(r,indices,"cause",7)),causeCertainty:"",weather:cleanCell(cell(r,indices,"weather",5)),impacted:null,place:"",repair:cleanCell(cell(r,indices,"repair",8)),minutes:numberValue(cell(r,indices,"minutes",6)),load:null,eventType:"ไฟฟ้าขัดข้อง"};out.push(rec)}return out}
 function parseHighWorkbook(wb){const chosen=readSheetRows(wb,"high"),map=chosen.map,rows=chosen.rows,indices=Object.keys(map).length?map:{id:0,outageDate:2,time:3,minutes:6,equipment:7,feeder:8,status:9,phase:10,cause:11,certainty:12,office:13,weather:14,impacted:15,place:16,repair:17,load:18,eventType:19},out=[];for(let i=chosen.headerRow+1;i<rows.length;i++){const r=rows[i];if(!r||!r.some(v=>cleanCell(v)))continue;const id=cleanCell(cell(r,indices,"id",0)),kind=cleanCell(cell(r,indices,"eventType",19));if(/^(รวม|total)$/i.test(id)||/^(รวม|total)$/i.test(kind))continue;const rawDate=cell(r,indices,"outageDate",2),d=parseDateValue(rawDate,"");if(!d.iso)continue;out.push({id:id||"hv-"+encodeURIComponent(chosen.name)+"-"+d.iso+"-"+i,source:"แรงสูง",reportYear:d.year,date:d.iso,time:timeText(cell(r,indices,"time",3),rawDate),office:cleanCell(cell(r,indices,"office",13)),area:cleanCell(cell(r,indices,"equipment",7)),feeder:cleanCell(cell(r,indices,"feeder",8)),status:cleanCell(cell(r,indices,"status",9)),phase:cleanCell(cell(r,indices,"phase",10)),cause:cleanCell(cell(r,indices,"cause",11)),causeCertainty:cleanCell(cell(r,indices,"certainty",12)),weather:cleanCell(cell(r,indices,"weather",14)),impacted:numberValue(cell(r,indices,"impacted",15)),place:cleanCell(cell(r,indices,"place",16)),repair:cleanCell(cell(r,indices,"repair",17)),minutes:numberValue(cell(r,indices,"minutes",6)),load:numberValue(cell(r,indices,"load",18)),eventType:kind||"ไฟฟ้าขัดข้อง"})}return out}
 async function parseWorkbookFile(file,kind){const wb=XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:true});let records=[];for(const name of wb.SheetNames){const one={SheetNames:[name],Sheets:{[name]:wb.Sheets[name]}};try{records=records.concat(kind==="low"?parseLowWorkbook(one):parseHighWorkbook(one))}catch(e){if(wb.SheetNames.length===1)throw e}}const dedup=new Map();for(const r of records){const key=String(r.source)+"|"+String(r.reportYear||"")+"|"+String(r.id||"");dedup.set(key,r)}return[...dedup.values()]}
 
